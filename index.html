@@ -1,0 +1,122 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>河內之塔</title>
+<meta name="claude:search" content="河內塔（Tower of Hanoi）邏輯遊戲。點柱子搬圓盤，可選三到七層，大字繁體中文，有步數、上一步與重新開始。">
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+/* layout: title, level buttons, status, three tall tap targets, actions */
+:root{--bg:#eef3ef;--fg:#1d2b27;--card:#fff;--line:#b9cac2;--wood:#8a6a48;--accent:#0f6b58;--on:#fff;--pick:#ffe7a3;
+--d1:#b83a3a;--d2:#c06a14;--d3:#2f7d46;--d4:#2563a8;--d5:#6d4596;--d6:#9b3d74;--d7:#52606d}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#14201c;--fg:#eaf3ee;--card:#1e2d28;--line:#3b524a;--wood:#b8946c;--accent:#63cdb2;--on:#0d1a16;--pick:#5b4c14;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#14201c;--fg:#eaf3ee;--card:#1e2d28;--line:#3b524a;--wood:#b8946c;--accent:#63cdb2;--on:#0d1a16;--pick:#5b4c14;color-scheme:dark}
+body{background:var(--bg);color:var(--fg);font:18px/1.6 "Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif}
+main{max-width:640px;margin:0 auto;padding-block:20px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));text-align:center}
+h1{margin:0;font-size:2rem}
+p{margin:8px 0}
+.row{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin:12px 0}
+button{font:inherit;font-weight:700;color:var(--fg);background:var(--card);border:2px solid var(--line);border-radius:10px;padding:10px 18px;cursor:pointer}
+button[aria-pressed="true"]{background:var(--accent);color:var(--on);border-color:var(--accent)}
+button:focus-visible{outline:4px solid var(--accent);outline-offset:2px}
+button:disabled{opacity:.45;cursor:default}
+#board{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.peg{min-width:0;padding:8px 4px;display:flex;flex-direction:column;align-items:center}
+.peg.sel{background:var(--pick);border-color:var(--accent)}
+.stack{position:relative;width:100%;height:270px;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:3px;border-bottom:8px solid var(--wood)}
+.stack::before{content:"";position:absolute;bottom:0;left:calc(50% - 4px);width:8px;height:250px;background:var(--wood);border-radius:4px}
+.disc{position:relative;height:32px;line-height:32px;border-radius:16px;color:#fff;font-weight:700}
+.peg.sel .disc:first-child{transform:translateY(-14px)}
+#msg{min-height:3.2em;font-size:1.15rem;font-weight:700}
+@media (prefers-reduced-motion:no-preference){.disc{transition:transform .15s}}
+h1{font-size:1.3rem}
+p{margin:4px 0;font-size:15px;line-height:1.4}
+.row{gap:6px;margin:6px 0}
+button{padding:5px 12px;font-size:16px}
+#levels{flex-wrap:nowrap}
+#levels button{flex:1;min-width:0;padding:3px 0;font-size:15px}
+.stack{height:190px;gap:2px}
+.stack::before{height:178px}
+.disc{height:24px;line-height:24px;font-size:15px}
+#msg{min-height:1.4em;font-size:1rem}
+main{padding-block:8px}
+h1{font-size:1.8rem}
+p{font-size:18px;margin:5px 0}
+button{font-size:20px;padding:9px 16px}
+#levels button{font-size:19px;padding:8px 0}
+main{--h:clamp(190px,calc(100vh - 385px),480px)}
+.stack{height:var(--h)}
+.stack::before{height:calc(var(--h) - 12px)}
+.disc{height:calc((var(--h) - 22px) / 7);max-height:46px;line-height:1;display:flex;align-items:center;justify-content:center;font-size:18px}
+#msg{font-size:1.15rem}
+#cheer{position:fixed;inset:0;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;padding:24px;z-index:5}
+#cheer div{background:var(--card);border-radius:18px;padding:24px 20px;max-width:340px;width:100%}
+#cheer .big{font-size:56px;line-height:1.2;margin:0}
+#cheer h2{margin:6px 0;font-size:1.8rem;color:var(--accent)}
+[hidden]{display:none!important}
+</style>
+<main>
+<h1>河內之塔</h1>
+<p>把所有圓盤搬到<b>右邊柱子</b>。一次搬一個，大盤不能壓小盤。</p>
+<div class="row" id="levels"></div>
+<p>已走 <b id="moves">0</b> 步</p>
+<div id="board"></div>
+<p id="msg" aria-live="polite"></p>
+<div class="row"><button id="undo">上一步</button><button id="help" hidden>求救</button><button id="reset">重新開始</button></div>
+</main>
+<div id="cheer" role="dialog" aria-modal="true" aria-labelledby="ct" hidden><div>
+<p class="big">🎉🏆🎉</p><h2 id="ct">恭喜過關！</h2><p id="cheertext"></p>
+<div class="row" style="background:none;padding:0"><button id="next">進入下一關</button><button id="stay">留在這關</button></div></div></div>
+<script>
+const $=id=>document.getElementById(id);
+let n=3,pegs,sel=null,hist=[],note="";
+const names=["左","中","右"];
+function start(k){n=k;pegs=[Array.from({length:n},(_,i)=>n-i),[],[]];sel=null;hist=[];note="先點一根柱子，拿起最上面的圓盤。";draw()}
+function won(){return pegs[2].length===n}
+function tap(i){
+  if(won())return;
+  if(sel===null){if(!pegs[i].length){note="這根柱子是空的，請點有圓盤的柱子。"}else{sel=i;note="再點要放下的柱子。"}}
+  else if(sel===i){sel=null;note="放回去了。"}
+  else{const d=pegs[sel].slice(-1)[0],t=pegs[i].slice(-1)[0];
+    if(t&&t<d)note="大盤不能放在小盤上面，換一根試試。";
+    else{pegs[i].push(pegs[sel].pop());hist.push([sel,i]);sel=null;note="很好，繼續。";
+      if(won())note="🎉 完成！走了 "+hist.length+" 步"+(hist.length>2**n-1?"，標準是 "+(2**n-1)+" 步。":"。")}}
+  draw();
+  if(won()&&hist.length===2**n-1)cheer();
+}
+function dist(st,k,t){ // fewest moves to bring discs 1..k onto peg t
+  if(!k)return 0;const p=st.findIndex(x=>x.includes(k));
+  return p===t?dist(st,k-1,t):dist(st,k-1,3-p-t)+2**(k-1)}
+function next(st,k,t){
+  if(!k)return null;const p=st.findIndex(x=>x.includes(k));
+  if(p===t)return next(st,k-1,t);
+  return next(st,k-1,3-p-t)||{d:k,a:p,b:t}}
+function help(){
+  if(won())return;sel=null;
+  let st=pegs,lead="試試：";
+  if(hist.length){const [a,b]=hist[hist.length-1],prev=pegs.map(x=>x.slice());prev[a].push(prev[b].pop());
+    if(dist(pegs,n,2)>=dist(prev,n,2)){st=prev;lead="上一步繞遠了，按「上一步」後，"}}
+  const m=next(st,n,2);
+  note=lead+"把 "+m.d+" 號盤從"+names[m.a]+"柱移到"+names[m.b]+"柱。";draw()}
+function cheer(){
+  $("cheertext").textContent="用最少的 "+hist.length+" 步完成 "+n+" 層！"+(n<7?"可以挑戰下一關了。":"全部最高關卡過關，太厲害了！");
+  $("next").hidden=n===7;$("cheer").hidden=false;(n<7?$("next"):$("stay")).focus()}
+function draw(){
+  const f=document.activeElement?.dataset?.peg;
+  $("board").replaceChildren(...pegs.map((p,i)=>{
+    const b=document.createElement("button");b.className="peg"+(sel===i?" sel":"");b.dataset.peg=i;
+    b.setAttribute("aria-label",names[i]+"柱，"+(p.length?"最上面是 "+p.slice(-1)[0]+" 號盤":"空的"));
+    const s=document.createElement("span");s.className="stack";
+    [...p].reverse().forEach(d=>{const e=document.createElement("span");e.className="disc";e.textContent=d;e.style.width=(28+d*10)+"%";e.style.background=`var(--d${d})`;s.append(e)});
+    b.append(s,names[i]);b.onclick=()=>tap(i);return b}));
+  if(f!==undefined)$("board").children[f].focus();
+  $("moves").textContent=hist.length;$("msg").textContent=note;$("undo").disabled=!hist.length;$("help").hidden=n<5;$("help").disabled=won();
+  [...$("levels").children].forEach(b=>b.setAttribute("aria-pressed",+b.dataset.n===n));
+}
+[3,4,5,6,7].forEach(k=>{const b=document.createElement("button");b.dataset.n=k;b.textContent=k+" 層";b.onclick=()=>start(k);$("levels").append(b)});
+$("undo").onclick=()=>{const m=hist.pop();if(m){pegs[m[0]].push(pegs[m[1]].pop());sel=null;note="退回一步。";draw()}};
+$("reset").onclick=()=>start(n);
+$("help").onclick=help;
+$("next").onclick=()=>{$("cheer").hidden=true;start(n+1)};
+$("stay").onclick=()=>{$("cheer").hidden=true};
+start(3);
+</script>
